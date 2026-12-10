@@ -22,7 +22,9 @@ import {
 } from "../lib/google-acp-state.js";
 import { selectMcpTools, DshMcpBridge } from "../lib/google-acp-mcp.js";
 import { BlockAssembler } from "@deepseek-ai/dsh-llm";
-import { Session } from "@deepseek-ai/dsh-session";
+import { buildSessionHeader, checkSessionLog } from "@deepseek-ai/dsh-session";
+import { ArraySessionData } from "@deepseek-ai/dsh-session-data";
+import { Session } from "@deepseek-ai/dsh-session-store";
 import { appendAcpRecord } from "../lib/google-acp-records.js";
 import {
   ACP_SESSION,
@@ -33,6 +35,12 @@ const fixture = fileURLToPath(
   new URL("./fixtures/google-acp-agent.mjs", import.meta.url),
 );
 const cwd = fileURLToPath(new URL("..", import.meta.url));
+
+function newSession(id, records) {
+  const mode = records ? "restore" : "create";
+  const log = checkSessionLog(id, buildSessionHeader(id), records, undefined, mode);
+  return Session.fromData(new ArraySessionData(log), { mode });
+}
 
 function harness(scenario = "normal", mcpTools = [], credentialStore = "auto", quietMs = { normal: 35, continued: 160 }) {
   let state = acpProjection.init();
@@ -1471,7 +1479,7 @@ test("partial tool updates retain input, ids are native-session scoped, and hist
   assert.equal(acpProjection.apply(state, { type: "unrelated" }), state);
 });
 test("ACP records use the host's ignorable plugin envelopes and survive a real Session restore", () => {
-  const session = Session.create("acp-persistence");
+  const session = newSession("acp-persistence");
   const recorder = new NativeToolRecorder(session, "native", 1, (type, data) =>
     appendAcpRecord(session, type, data),
   );
@@ -1495,7 +1503,7 @@ test("ACP records use the host's ignorable plugin envelopes and survive a real S
       (e) => e.ignorable === true && e.type.startsWith("plugin:yu-google-acp/"),
     ),
   );
-  const restored = Session.create("acp-restored", records);
+  const restored = newSession("acp-restored", records);
   const state = restored
     .snapshotEvents()
     .reduce(acpProjection.apply, acpProjection.init());
@@ -1548,7 +1556,7 @@ test("unsupported images and headless runtime flags cannot silently change the s
 
 test("plugin activation and reset use the profile Session writer independently of the launcher path", async () => {
   const commands = new Map();
-  const session = Session.create("acp-profile-reset");
+  const session = newSession("acp-profile-reset");
   const launcher = process.argv[1];
   try {
     process.argv[1] = join(await mkdtemp(join(tmpdir(), "acp-launcher-")), "bin.js");
